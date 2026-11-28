@@ -5,8 +5,8 @@ const WebSocket = require('ws');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function loadServer(env) {
-  for (const k of ['FUSE_MIN_MS', 'FUSE_MAX_MS', 'WRONG_PENALTY_MS', 'GRACE_MS', 'COUNTDOWN_MS', 'BOOM_MS', 'GHOST_MS', 'HAND_MS']) delete process.env[k];
-  Object.assign(process.env, { TEST_EXPOSE_ANSWER: '1' }, env);
+  for (const k of ['FUSE_MIN_MS', 'FUSE_MAX_MS', 'WRONG_PENALTY_MS', 'GRACE_MS', 'COUNTDOWN_MS', 'BOOM_MS', 'GHOST_MS', 'HAND_MS', 'FORCE_PASS_EVERY']) delete process.env[k];
+  Object.assign(process.env, { TEST_EXPOSE_ANSWER: '1', FORCE_PASS_EVERY: '0' }, env);
   delete require.cache[require.resolve('../server')];
   return require('../server').server;
 }
@@ -424,6 +424,30 @@ const holderOf = (cs) => cs.find((c) => c.state.you.isHolder);
     console.log('✓ الغلط (−3 ث) على فتيل قصير بيفجّرها فوراً');
   }
   s2.close();
+  // ---------- التمرير الإجباري لأقل واحد استلم ----------
+  const sf = loadServer({ FUSE_MIN_MS: 30000, FUSE_MAX_MS: 30000, COUNTDOWN_MS: 150, BOOM_MS: 3000, FORCE_PASS_EVERY: 3 });
+  await new Promise((r) => sf.listen(0, r));
+  {
+    const { cs: g } = await makeRoom(sf.address().port, ['أ', 'ب', 'ج', 'د', 'هـ']);
+    g[0].send({ type: 'start', winTarget: 3 });
+    await until(() => g.some((c) => c.state && c.state.you.isHolder && c.state.phase === 'play'));
+    const got = {}; // عدد مرات الاستلام
+    let hh = holderOf(g), prev = null; got[hh.name] = 1;
+    for (let i = 1; i <= 3; i++) {
+      await sleep(350);
+      await until(() => hh.state.q);
+      hh.send({ type: 'answer', qid: hh.state.q.id, choice: hh.state.q.debugAnswer });
+      await until(() => hh.state.you.mustPass);
+      // دايماً بيحاول يمرّرها لنفس الشخص (اللي مسكها أكتر)
+      const fav = g.find((c) => c !== hh && c !== prev && (got[c.name] || 0) >= 1) || g.find((c) => c !== hh && c !== prev);
+      hh.send({ type: 'pass', to: fav.state.you.id });
+      await until(() => holderOf(g) && holderOf(g) !== hh);
+      prev = hh; hh = holderOf(g); got[hh.name] = (got[hh.name] || 0) + 1;
+      if (i === 3) assert.equal(got[hh.name], 1, 'التمريرة الثالثة لازم تروح لحدا ما مسكها: ' + JSON.stringify(got));
+    }
+    console.log('✓ كل 3 تمريرات: القنبلة بتروح لأقل واحد استلمها');
+  }
+  sf.close();
   // ---------- 7) حد الإمساك: ما بتقدر تزنخ ----------
   const s3 = loadServer({ FUSE_MIN_MS: 30000, FUSE_MAX_MS: 30000, HAND_MS: 1500, COUNTDOWN_MS: 150, BOOM_MS: 3000 });
   await new Promise((r3) => s3.listen(0, r3));
