@@ -29,10 +29,10 @@ const BOOM_MS = num(process.env.BOOM_MS, 12000);
 const TOLERANCE_MS = 250; // تعويض بسيط لتأخر الشبكة
 const MIN_PLAYERS = 4;
 const MAX_PLAYERS = 12;
-const MAX_ROUNDS = 15;
+const MAX_ROUNDS = 19; // أقصى جولات ممكنة لما الفوز 10 (10-9)
 const MAX_ROOMS = 200;
 const GHOST_MS = num(process.env.GHOST_MS, 20000); // لاعب منقطع بالوبي بينشال بعد هالمدة
-const WIN_OPTIONS = [3, 5];
+const WIN_OPTIONS = [3, 4, 5, 6, 7, 8, 9, 10];
 const REACTIONS = ['😂', '🔥', '😱', '👏', '💣'];
 const HARD_SHARE = 45; // نسبة الأسئلة الصعبة بالمزيج العشوائي (%)
 const EXPOSE_ANSWER = process.env.TEST_EXPOSE_ANSWER === '1'; // للاختبارات فقط
