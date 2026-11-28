@@ -5,6 +5,8 @@ const path = require('path');
 
 const PORT = process.env.PORT || 3000;
 const API_KEY = process.env.ANTHROPIC_API_KEY || '';
+const GEMINI_KEY = process.env.GEMINI_API_KEY || ''; // مجاني من aistudio.google.com
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
 const ACCESS_CODE = process.env.ACCESS_CODE || ''; // اختياري: رمز دخول يحمي مفتاحك
 const MODEL = process.env.MODEL || 'claude-sonnet-5-5';
 
@@ -38,13 +40,27 @@ async function chat(req, res) {
   let b;
   try { b = JSON.parse(raw); } catch { return send(res, 400, { error: 'طلب غلط' }); }
   if (ACCESS_CODE && b.code !== ACCESS_CODE) return send(res, 401, { error: 'الرمز غلط' });
-  if (!API_KEY) return send(res, 500, { error: 'مفتاح Anthropic ناقص بالسيرفر' });
+  if (!GEMINI_KEY && !API_KEY) return send(res, 500, { error: 'مفتاح الذكاء الاصطناعي ناقص بالسيرفر' });
   if (!SUBJECTS[b.subject]) return send(res, 400, { error: 'مادة مجهولة' });
   const msgs = (Array.isArray(b.messages) ? b.messages : [])
     .filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content)
     .slice(-40);
   if (!msgs.length || msgs[0].role !== 'user') return send(res, 400, { error: 'رسالة ناقصة' });
   try {
+    if (GEMINI_KEY) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI_KEY },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemFor(b.subject) }] },
+          contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) return send(res, 502, { error: (j.error && j.error.message) || 'خطأ من Gemini' });
+      const text = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).map(x => x.text || '').join('\n');
+      return send(res, 200, { text: text || 'ما وصلني رد، جرّب مرة تانية.' });
+    }
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
@@ -62,7 +78,7 @@ async function chat(req, res) {
 const server = http.createServer((req, res) => {
   const url = req.url.split('?')[0];
   if (url === '/healthz') return send(res, 200, 'ok', 'text/plain');
-  if (url === '/api/info') return send(res, 200, { needCode: !!ACCESS_CODE, hasKey: !!API_KEY });
+  if (url === '/api/info') return send(res, 200, { needCode: !!ACCESS_CODE, hasKey: !!(API_KEY || GEMINI_KEY) });
   if (url === '/api/chat' && req.method === 'POST') return chat(req, res);
   if (url === '/' || url === '/index.html')
     return fs.readFile(path.join(__dirname, 'public', 'index.html'), (e, d) =>
