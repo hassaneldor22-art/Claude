@@ -12,8 +12,6 @@ const PORT = process.env.PORT || 3000;
 const FUSE_MIN = num(process.env.FUSE_MIN_MS, 45000); // فتيل القنبلة المخفي (مشترك بين كل اللاعبين)
 const FUSE_MAX = num(process.env.FUSE_MAX_MS, 75000);
 // الفتيل بيكبر مع عدد اللاعبين عشان الكل يمسك القنبلة. لو انحطّ FUSE_MIN_MS/FUSE_MAX_MS (اختبارات) بيصير ثابت.
-// كل FORCE_EVERY تمريرة بالجولة: القنبلة بتروح تلقائياً لأقل لاعب استلمها (0 = معطّل)
-const FORCE_EVERY = num(process.env.FORCE_PASS_EVERY, 6);
 const FUSE_FIXED = process.env.FUSE_MIN_MS != null || process.env.FUSE_MAX_MS != null;
 function fuseRange(n) {
   if (FUSE_FIXED) return [FUSE_MIN, FUSE_MAX];
@@ -229,6 +227,7 @@ function startGame(room, winTarget) {
   room.players.forEach((x) => { x.ok = 0; x.bad = 0; x.boom = 0; });
   room.revengeId = null;
   room.revengeActive = null;
+  room.got = {}; // كم مرة استلم كل لاعب القنبلة (طول المباراة)
   room.startTeam = rand(2) ? 'A' : 'B';
   startRound(room);
   return true;
@@ -246,11 +245,13 @@ function startRound(room) {
     room.revengeActive = room.revengeId; // الانتقام بيشتغل بالجولة اللي بعد الانفجار بس
     room.revengeId = null;
   }
-  const pool = alive.filter((p) => p.team === room.startTeam);
-  room.holderId = pick(pool.length ? pool : alive).id;
+  // القنبلة بتبدأ عند أقل لاعب استلمها بالمباراة (عند التساوي: عشوائي)
+  room.got = room.got || {};
+  const least = Math.min(...alive.map((p) => room.got[p.id] || 0));
+  const pool = alive.filter((p) => (room.got[p.id] || 0) === least);
+  room.holderId = pick(pool).id;
   room.lastFromId = null;
-  room.got = {}; room.passN = 0;
-  room.got[room.holderId] = 1;
+  room.got[room.holderId] = (room.got[room.holderId] || 0) + 1;
   const [fMin, fMax] = fuseRange(alive.length);
   room.fuse = fMin + rand(Math.max(1, fMax - fMin + 1));
   room.graceUsed = false;
@@ -376,19 +377,11 @@ function onAnswer(room, p, m) {
 
 function onPass(room, p, m) {
   if (room.phase !== 'play' || room.holderId !== p.id || !room.awaitingPass) return;
-  let target = byId(room, String(m.to || ''));
+  const target = byId(room, String(m.to || ''));
   if (!target || !target.connected || target.id === p.id) return;
   const options = connected(room).filter((x) => x.id !== p.id);
   const allowed = options.filter((x) => x.id !== room.lastFromId);
   if (!(allowed.length ? allowed : options).some((x) => x.id === target.id)) return;
-  room.passN = (room.passN || 0) + 1;
-  let forced = false;
-  if (FORCE_EVERY > 0 && room.passN % FORCE_EVERY === 0) {
-    const got = room.got || {};
-    const least = Math.min(...options.map((x) => got[x.id] || 0));
-    const pool = options.filter((x) => (got[x.id] || 0) === least);
-    if (!pool.some((x) => x.id === target.id)) { target = pick(pool); forced = true; }
-  }
   room.got = room.got || {};
   room.got[target.id] = (room.got[target.id] || 0) + 1;
   const cat = CATS.includes(m.cat) ? m.cat : null;
@@ -397,8 +390,7 @@ function onPass(room, p, m) {
   room.lastFromId = p.id;
   room.holderId = target.id;
   const mate = target.team === p.team;
-  if (forced) pushFeed(room, `⚖️ القنبلة راحت لـ ${target.name} (أقل واحد مسكها)`);
-  else pushFeed(room, `💣 ${p.name} مرّرها ${mate ? 'لزميله' : 'لـ'} ${target.name}${mate ? ' 😈' : ''}${revenge ? ' 😈 انتقام!' : ''}`);
+  pushFeed(room, `💣 ${p.name} مرّرها ${mate ? 'لزميله' : 'لـ'} ${target.name}${mate ? ' 😈' : ''}${revenge ? ' 😈 انتقام!' : ''}`);
   const now = Date.now();
   if (!room.graceUsed && room.explodeAt - now < GRACE_MS) {
     room.graceUsed = true;

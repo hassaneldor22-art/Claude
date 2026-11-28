@@ -424,28 +424,22 @@ const holderOf = (cs) => cs.find((c) => c.state.you.isHolder);
     console.log('✓ الغلط (−3 ث) على فتيل قصير بيفجّرها فوراً');
   }
   s2.close();
-  // ---------- التمرير الإجباري لأقل واحد استلم ----------
-  const sf = loadServer({ FUSE_MIN_MS: 30000, FUSE_MAX_MS: 30000, COUNTDOWN_MS: 150, BOOM_MS: 3000, FORCE_PASS_EVERY: 3 });
+  // ---------- كل جولة بتبدأ عند أقل واحد استلم القنبلة ----------
+  const sf = loadServer({ FUSE_MIN_MS: 900, FUSE_MAX_MS: 900, COUNTDOWN_MS: 150, BOOM_MS: 300 });
   await new Promise((r) => sf.listen(0, r));
   {
-    const { cs: g } = await makeRoom(sf.address().port, ['أ', 'ب', 'ج', 'د', 'هـ']);
-    g[0].send({ type: 'start', winTarget: 3 });
-    await until(() => g.some((c) => c.state && c.state.you.isHolder && c.state.phase === 'play'));
-    const got = {}; // عدد مرات الاستلام
-    let hh = holderOf(g), prev = null; got[hh.name] = 1;
-    for (let i = 1; i <= 3; i++) {
-      await sleep(350);
-      await until(() => hh.state.q);
-      hh.send({ type: 'answer', qid: hh.state.q.id, choice: hh.state.q.debugAnswer });
-      await until(() => hh.state.you.mustPass);
-      // دايماً بيحاول يمرّرها لنفس الشخص (اللي مسكها أكتر)
-      const fav = g.find((c) => c !== hh && c !== prev && (got[c.name] || 0) >= 1) || g.find((c) => c !== hh && c !== prev);
-      hh.send({ type: 'pass', to: fav.state.you.id });
-      await until(() => holderOf(g) && holderOf(g) !== hh);
-      prev = hh; hh = holderOf(g); got[hh.name] = (got[hh.name] || 0) + 1;
-      if (i === 3) assert.equal(got[hh.name], 1, 'التمريرة الثالثة لازم تروح لحدا ما مسكها: ' + JSON.stringify(got));
+    const { cs: g } = await makeRoom(sf.address().port, ['أ', 'ب', 'ج', 'د']);
+    g[0].send({ type: 'start', winTarget: 5 });
+    const seen = [];
+    for (let r = 0; r < 4; r++) {
+      await until(() => g[0].state.phase === 'play' && g.some((c) => c.state.you.isHolder), 6000);
+      seen.push(holderOf(g).name);
+      await until(() => g[0].state.phase === 'boom', 4000);
+      if (g[0].state.phase === 'boom') g[0].send({ type: 'next' });
+      await sleep(50);
     }
-    console.log('✓ كل 3 تمريرات: القنبلة بتروح لأقل واحد استلمها');
+    assert.equal(new Set(seen).size, 4, '4 جولات = 4 لاعبين مختلفين بالبداية: ' + seen.join(','));
+    console.log('✓ كل جولة بتبدأ القنبلة عند أقل واحد استلمها: ' + seen.join(' ← '));
   }
   sf.close();
   // ---------- 7) حد الإمساك: ما بتقدر تزنخ ----------
