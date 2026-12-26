@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>سباق الأسئلة 🏎️</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0f172a; color: #f8fafc; font-family: system-ui, sans-serif; min-height: 100dvh; padding: 12px; max-width: 560px; margin: auto; }
+  h1 { text-align: center; font-size: 26px; margin: 8px 0 16px; }
+  .hide { display: none !important; }
+  input, button { font: inherit; width: 100%; border: 0; border-radius: 12px; padding: 14px; margin-top: 10px; }
+  input { background: #1e293b; color: inherit; text-align: center; font-size: 20px; }
+  button { background: #2563eb; color: #fff; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+  button.alt { background: #334155; }
+  .card { background: #1e293b; border-radius: 14px; padding: 12px; margin-top: 10px; }
+  .muted { color: #94a3b8; text-align: center; margin-top: 8px; font-size: 14px; }
+  .lane { margin-top: 6px; }
+  .who { display: flex; justify-content: space-between; font-size: 13px; }
+  .road { position: relative; height: 34px; background: #334155; border-radius: 6px; margin-top: 2px; overflow: hidden; }
+  .road::after { content: '🏁'; position: absolute; left: 2px; top: 5px; }
+  .car { position: absolute; top: 1px; font-size: 24px; transition: right .12s linear; z-index: 1; white-space: nowrap; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 5px; }
+  .me .road { outline: 2px solid #facc15; }
+  #q { font-size: 21px; font-weight: 700; text-align: center; min-height: 58px; }
+  #opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #opts button { background: #334155; margin: 0; min-height: 64px; font-size: 19px; }
+  #opts button.ok { background: #16a34a; }
+  #opts button.bad { background: #dc2626; }
+  #msg { text-align: center; min-height: 24px; margin-top: 8px; font-weight: 700; }
+  #count { font-size: 80px; text-align: center; }
+  li { list-style: none; padding: 8px 0; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+<h1>🏎️ سباق الأسئلة</h1>
+
+<section id="join">
+  <input id="name" maxlength="14" placeholder="اسمك" autocomplete="off">
+  <button id="go">ادخل السباق</button>
+  <p class="muted">جاوب صح لتمشي، وكل ما جاوبت أكتر بتسرع</p>
+</section>
+
+<section id="lobby" class="hide">
+  <div class="card"><ul id="list"></ul></div>
+  <button id="share" class="alt">📋 انسخ رابط اللعبة</button>
+  <button id="start">🚦 ابدأ السباق</button>
+  <p id="wait" class="muted">ناطرين المضيف يبلّش…</p>
+  <p class="muted">✅ صح = أسرع · 🔥 3 صح ورا بعض = نيترو · ❌ غلط = نص السرعة + تجميد ثانيتين<br>السرعة بتخف مع الوقت، فما توقف!</p>
+</section>
+
+<section id="race" class="hide">
+  <div id="count"></div>
+  <div id="lanes"></div>
+  <div id="play" class="card hide">
+    <div id="q"></div>
+    <div id="opts"></div>
+    <div id="msg"></div>
+  </div>
+  <p id="info" class="muted"></p>
+</section>
+
+<section id="results" class="hide">
+  <div class="card"><ul id="board"></ul></div>
+  <button id="again">🔁 سباق جديد</button>
+  <p id="wait2" class="muted">ناطرين المضيف…</p>
+</section>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const room = new URLSearchParams(location.search).get('r') || 'main';
+// sessionStorage: كل تبويب لاعب لحاله، والتحديث بيرجّعك لسيارتك
+const myId = sessionStorage.raceId || (sessionStorage.raceId = Math.random().toString(36).slice(2) + Date.now().toString(36));
+let ws, joined = false, state = null, question = null, frozenTimer = null;
+
+$('name').value = localStorage.raceName || '';
+
+function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+
+function connect() {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onopen = () => { if (joined) join(); };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'state') {
+      if (m.phase === 'countdown' && (!state || state.phase !== 'countdown')) { question = null; sent = -1; holdUntil = 0; }
+      state = m; render();
+    }
+    else if (m.t === 'q') showQuestion(m);
+    else if (m.t === 'result') showResult(m);
+    else if (m.t === 'full') { joined = false; alert('السباق ممتلي'); }
+  };
+  ws.onclose = (e) => { if (e.code !== 4000) setTimeout(connect, 1000); };
+}
+
+function join() { send({ t: 'join', room, id: myId, name: localStorage.raceName }); }
+
+$('go').addEventListener('pointerdown', enter);
+$('go').addEventListener('click', enter);
+$('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') enter(); });
+function enter(e) {
+  if (e) e.preventDefault();
+  const name = $('name').value.trim();
+  if (!name || joined) return;
+  localStorage.raceName = name;
+  joined = true;
+  sessionStorage.raceIn = '1';
+  $('go').textContent = 'عم نتصل…';
+  join(); // إذا لسا ما اتصل، onopen بيكمّل
+}
+
+$('start').onclick = $('again').onclick = () => send({ t: 'start' });
+$('share').onclick = async () => {
+  try { await navigator.clipboard.writeText(location.href); $('share').textContent = '✅ انتسخ'; }
+  catch { prompt('انسخ الرابط', location.href); }
+};
+
+function el(tag, text, cls) {
+  const x = document.createElement(tag);
+  if (text !== undefined) x.textContent = text;
+  if (cls) x.className = cls;
+  return x;
+}
+function nameTag(p) {
+  const s = el('span');
+  const d = el('i', '', 'dot');
+  d.style.background = p.color;
+  s.append(d, p.name + (p.id === state.you ? ' (إنت)' : ''));
+  return s;
+}
+function order(a, b) {
+  if (a.finished && b.finished) return a.finished - b.finished;
+  if (a.finished || b.finished) return a.finished ? -1 : 1;
+  return b.dist - a.dist;
+}
+
+function render() {
+  const view = state.phase === 'lobby' ? 'lobby' : state.phase === 'results' ? 'results' : 'race';
+  for (const id of ['join', 'lobby', 'race', 'results']) $(id).classList.toggle('hide', id !== view);
+  const isHost = state.host === state.you;
+  const me = state.players.find((p) => p.id === state.you);
+  const racers = state.players.filter((p) => p.racing);
+
+  if (view === 'lobby') {
+    $('list').replaceChildren(...state.players.map((p) => {
+      const li = el('li');
+      li.append(nameTag(p), el('span', (p.id === state.host ? '👑 ' : '') + (p.online ? '' : '📵')));
+      return li;
+    }));
+    $('start').classList.toggle('hide', !isHost);
+    $('wait').classList.toggle('hide', isHost);
+  }
+
+  if (view === 'race') {
+    $('count').textContent = state.phase === 'countdown' ? Math.ceil(state.startIn / 1000) || '🚦' : '';
+    const places = [...racers].sort(order).map((p) => p.id);
+    $('lanes').replaceChildren(...racers.map((p) => {
+      const lane = el('div', undefined, 'lane' + (p.id === state.you ? ' me' : ''));
+      const who = el('div', undefined, 'who');
+      who.append(nameTag(p), el('span', `#${places.indexOf(p.id) + 1} · ${p.finished ? '🏁 ' + p.finished.toFixed(1) + 'ث' : p.speed + ' م/ث'}`));
+      const road = el('div', undefined, 'road');
+      const car = el('span', '🏎️' + (p.nitro ? '🔥' : ''), 'car');
+      car.style.right = `calc((100% - 34px) * ${p.dist / state.track})`;
+      road.style.borderBottom = `4px solid ${p.color}`;
+      road.append(car);
+      lane.append(who, road);
+      return lane;
+    }));
+    const playing = state.phase === 'racing' && me && me.racing && !me.finished && question;
+    $('play').classList.toggle('hide', !playing);
+    $('info').textContent = me && !me.racing ? 'السباق ماشي، بتدخل بالجاي 👀'
+      : state.endIn ? `⏱️ باقي ${Math.ceil(state.endIn / 1000)} ثانية` : '';
+  }
+
+  if (view === 'results') {
+    const medals = ['🥇', '🥈', '🥉'];
+    $('board').replaceChildren(...[...racers].sort(order).map((p, i) => {
+      const li = el('li');
+      const left = el('span');
+      left.append((medals[i] || i + 1) + ' ', nameTag(p));
+      const time = p.finished ? p.finished.toFixed(1) + 'ث' : Math.round(p.dist) + 'م';
+      li.append(left, el('span', `${time} · ✅${p.right} ❌${p.wrong} · 🏆${p.wins}`));
+      return li;
+    }));
+    $('again').classList.toggle('hide', !isHost);
+    $('wait2').classList.toggle('hide', isHost);
+  }
+}
+
+// الأسئلة بتنبني بس لما يتغير السؤال (مش كل تحديث)
+let holdUntil = 0;
+function showQuestion(m) {
+  question = m;
+  clearTimeout(frozenTimer);
+  frozenTimer = setTimeout(() => drawQuestion(m), Math.max(0, holdUntil - Date.now()));
+}
+function drawQuestion(m) {
+  $('q').textContent = m.q;
+  $('msg').textContent = '';
+  $('opts').replaceChildren(...m.opts.map((o, i) => {
+    const b = el('button', o);
+    b.addEventListener('pointerdown', () => pick(m.n, i));
+    b.addEventListener('click', () => pick(m.n, i));
+    return b;
+  }));
+  if (state) render();
+}
+let sent = -1;
+function pick(n, i) {
+  if (sent === n) return;
+  sent = n;
+  send({ t: 'answer', n, i });
+}
+function showResult(m) {
+  const b = $('opts').children;
+  if (b[m.correct]) b[m.correct].classList.add('ok');
+  if (!m.ok && b[m.pick]) b[m.pick].classList.add('bad');
+  $('msg').textContent = m.nitro ? '🔥 نيترو!' : m.ok ? '✅ دعسة بنزين' : '❌ تجمّدت ثانيتين';
+  holdUntil = Date.now() + (m.ok ? 350 : 2000);
+}
+if (sessionStorage.raceIn) enter(); // تحديث الصفحة بيرجّعك لحالك
+connect();
+</script>
+</body>
+</html>
