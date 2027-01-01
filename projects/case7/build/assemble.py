@@ -6,9 +6,9 @@ import os, sys
 from pypdf import PdfReader, PdfWriter
 
 LAST_PLAY = 44
-HINT_PAGES = [45, 46]
-SOLUTION_PAGES = [47, 48, 49]
-CUT_PAGES = []          # مثال: [20, 33]
+HINT_PAGES = [45]
+SOLUTION_PAGES = [46, 47, 48]
+CUT_PAGES = [40]        # مثال: [20, 33]
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'output')
 
