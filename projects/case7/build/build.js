@@ -96,7 +96,15 @@ function findChrome() {
       const vOver = Math.max(0, Math.round((maxB - limB) * 10) / 10, bodyOver > tol ? bodyOver : 0);
       const hOver = (s.scrollWidth > s.clientWidth + tol) || minL < r.left - tol || maxR > r.right + tol;
       const fill = Math.round(100 * (maxB - (r.top + parseFloat(cs.paddingTop))) / (limB - r.top - parseFloat(cs.paddingTop)));
-      return { n: s.dataset.n || '?', vOver, hOver, fill, offender };
+      let minFs = 99;
+      for (const e of s.querySelectorAll('*')) {
+        if (e.closest('svg')) continue;
+        const has = [...e.childNodes].some(c => c.nodeType === 3 && c.textContent.trim());
+        if (!has) continue;
+        const f = parseFloat(getComputedStyle(e).fontSize) * 0.75; // px → pt
+        if (f < minFs) minFs = f;
+      }
+      return { n: s.dataset.n || '?', vOver, hOver, fill, offender, minFs: Math.round(minFs * 10) / 10 };
     });
   });
 
@@ -104,9 +112,9 @@ function findChrome() {
   console.log('------+---------+------+-------');
   const bad = [];
   for (const x of res) {
-    const okV = x.vOver <= 0, ok = okV && !x.hOver;
+    const okV = x.vOver <= 0, okF = x.minFs >= 13.95, ok = okV && !x.hOver && okF;
     if (!ok) bad.push(x);
-    console.log(` ${String(x.n).padStart(4)} | ${(okV ? 'OK' : '+' + x.vOver + 'px').padEnd(7)} | ${(x.hOver ? 'X' : 'OK').padEnd(4)} | ${String(x.fill).padStart(4)}%${ok ? '' : '   ← ' + x.offender}`);
+    console.log(` ${String(x.n).padStart(4)} | ${(okV ? 'OK' : '+' + x.vOver + 'px').padEnd(7)} | ${(x.hOver ? 'X' : 'OK').padEnd(4)} | ${String(x.fill).padStart(4)}%${okF ? '' : '  خط صغير ' + x.minFs + 'pt'}${ok ? '' : '   ← ' + x.offender}`);
   }
   console.log(phCount ? `\nصور مؤقتة: ${phCount}` : '\nكل الصور موجودة.');
   if (!bad.length) console.log('\nNo overflow.');
