@@ -8,7 +8,7 @@ from pypdf import PdfReader, PdfWriter
 LAST_PLAY = 44
 HINT_PAGES = [45]
 SOLUTION_PAGES = [46, 47, 48]
-CUT_PAGES = [40]        # مثال: [20, 33]
+CUT_PAGES = [40]
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'output')
 
@@ -33,11 +33,16 @@ def main():
     write('hints.pdf', [p for p in HINT_PAGES if p <= n], r)
     write('SOLUTION.pdf', [p for p in SOLUTION_PAGES if p <= n], r)
     x2 = []
+    c2p = os.path.join(OUT, 'copy2.pdf')
+    c2 = PdfReader(c2p) if os.path.exists(c2p) else r
+    w = PdfWriter()
     for p in play:
-        x2.append(p)
+        w.add_page(r.pages[p - 1])
         if p in CUT_PAGES:
-            x2.append(p)   # نسخة ثانية مباشرة بعد الأصل
-    write('play-with-cutouts-x2.pdf', x2, r)
+            w.add_page(c2.pages[p - 1])   # نسخة COPY2 لصفحة القص
+    with open(os.path.join(OUT, 'play-with-cutouts-x2.pdf'), 'wb') as fh:
+        w.write(fh)
+    print(f'play-with-cutouts-x2.pdf: {len(w.pages)} صفحة')
 
 if __name__ == '__main__':
     main()
